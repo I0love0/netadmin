@@ -1,0 +1,43 @@
+services:
+  backend:
+    build: ./backend
+    container_name: netadmin-backend
+    restart: unless-stopped
+    cap_add:
+      - NET_ADMIN
+      - NET_RAW
+    network_mode: host
+    volumes:
+      - ./data/db:/app/db
+      - ./certs:/app/certs
+      - ./data/keys:/app/keys
+    environment:
+      - DB_PATH=/app/db/netadmin.db
+      - CERTS_PATH=/app/certs
+      - KEYS_PATH=/app/keys
+      - SECRET_KEY=${SECRET_KEY:-changeme-generate-a-real-secret}
+
+  frontend:
+    build: ./frontend
+    container_name: netadmin-frontend
+    restart: unless-stopped
+    depends_on:
+      - backend
+
+  nginx:
+    image: nginx:alpine
+    container_name: netadmin-nginx
+    restart: unless-stopped
+    depends_on:
+      - backend
+      - frontend
+    ports:
+      - "443:443"
+      - "80:80"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+    cap_add:
+      - NET_BIND_SERVICE
