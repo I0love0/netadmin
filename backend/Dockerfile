@@ -6,7 +6,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     nmap masscan tshark tcpdump \
     net-tools iputils-ping openssh-client openssl curl wget git unzip \
     whatweb arp-scan netdiscover \
-    snmp snmpd \
+    snmp snmpd mtr-tiny \
     hydra \
     john \
     dnsutils \

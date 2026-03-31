@@ -58,4 +58,9 @@ export const osintArpScan     = (domain)    => api.post('/osint/arp-scan',    { 
 export const osintFeroxbuster = (data)      => api.post('/osint/feroxbuster', data).then(r => r.data);
 export const osintHydra       = (data)      => api.post('/osint/hydra',       data).then(r => r.data);
 
+export const osintMtr         = (target)  => api.get(`/osint/mtr/${encodeURIComponent(target)}`).then(r => r.data);
+export const osintSnmpWalk    = (data)    => api.post('/osint/snmp-walk',    data).then(r => r.data);
+export const osintHttpHeaders = (target)  => api.get(`/osint/http-headers/${encodeURIComponent(target)}`).then(r => r.data);
+export const osintPortTest    = (data)    => api.post('/osint/port-test',    data).then(r => r.data);
+
 export default api;

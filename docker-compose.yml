@@ -15,7 +15,7 @@ services:
       - DB_PATH=/app/db/netadmin.db
       - CERTS_PATH=/app/certs
       - KEYS_PATH=/app/keys
-      - SECRET_KEY=${SECRET_KEY:?Errore: esegui ./setup.sh per generare il file .env}
+      - "SECRET_KEY=${SECRET_KEY:?run setup.sh to generate .env}"
 
   frontend:
     build: ./frontend

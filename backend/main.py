@@ -10,7 +10,7 @@ async def lifespan(app: FastAPI):
     await init_db()
     yield
 
-app = FastAPI(title="NetAdmin API", version="2.1.0", lifespan=lifespan)
+app = FastAPI(title="NetAdmin API", version="2.2.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -32,4 +32,4 @@ app.include_router(osint.router,   prefix="/api/osint",    tags=["osint"])
 
 @app.get("/api/health")
 async def health():
-    return {"status": "ok", "version": "2.1.0"}
+    return {"status": "ok", "version": "2.2.0"}

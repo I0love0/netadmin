@@ -529,3 +529,198 @@ async def run_hydra(req: HydraRequest):
         'cracked': cracked,
         'raw':     (stdout + stderr)[:3000],
     }
+
+
+# ─── MTR path trace ───────────────────────────────────────────────────────────
+
+def sanitize_host(host: str) -> str:
+    """Accept hostname or IP"""
+    host = host.strip()
+    try:
+        ipaddress.ip_address(host)
+        return host
+    except ValueError:
+        pass
+    if re.match(r'^[a-zA-Z0-9]([a-zA-Z0-9\-\.]*[a-zA-Z0-9])?$', host):
+        return host
+    raise ValueError(f"Host non valido: {host}")
+
+
+@router.get("/mtr/{target}")
+async def mtr_trace(target: str):
+    try:
+        host = sanitize_host(target)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "mtr", "--json", "--report", "--report-cycles", "5", host,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=60)
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "MTR timeout (60s)")
+    except FileNotFoundError:
+        raise HTTPException(500, "mtr non installato")
+
+    raw = stdout.decode(errors="replace")
+    try:
+        data = json.loads(raw)
+        hubs = data.get("report", {}).get("hubs", [])
+        hops = []
+        for h in hubs:
+            hops.append({
+                "hop":      h.get("count", "?"),
+                "host":     h.get("host", ""),
+                "ip":       h.get("host", ""),
+                "loss_pct": round(h.get("Loss%", 0), 1),
+                "avg_ms":   round(h.get("Avg", 0), 2),
+                "best_ms":  round(h.get("Best", 0), 2),
+                "worst_ms": round(h.get("Wrst", 0), 2),
+            })
+        if hops:
+            return {"hops": hops}
+    except (json.JSONDecodeError, KeyError):
+        pass
+    # Parse mtr text report: "  1.|-- 192.168.1.1   0.0%   5   0.7   0.5   0.4   0.7  0.2"
+    hops = []
+    for line in raw.splitlines():
+        import re as _re
+        m = _re.match(r'\s*(\d+)\.\|--\s+(\S+)\s+(\S+)%\s+\S+\s+\S+\s+(\S+)\s+(\S+)\s+(\S+)', line)
+        if m:
+            hops.append({
+                "hop":      int(m.group(1)),
+                "host":     m.group(2),
+                "ip":       m.group(2),
+                "loss_pct": m.group(3),
+                "avg_ms":   m.group(4),
+                "best_ms":  m.group(5),
+                "worst_ms": m.group(6),
+            })
+    return {"hops": hops, "raw": raw if not hops else ""}
+
+
+# ─── SNMP Walk ────────────────────────────────────────────────────────────────
+
+class SnmpWalkRequest(BaseModel):
+    target:    str
+    community: Optional[str] = "public"
+    oid:       Optional[str] = "1.3.6.1.2.1.1"
+
+
+@router.post("/snmp-walk")
+async def snmp_walk(req: SnmpWalkRequest):
+    try:
+        host = sanitize_host(req.target)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    community = re.sub(r"[^a-zA-Z0-9_\-@]", "", req.community or "public")[:64]
+    oid = re.sub(r"[^0-9\.]", "", req.oid or "1.3.6.1.2.1.1")[:128]
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "snmpwalk", "-v2c", "-c", community, host, oid,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE
+        )
+        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=30)
+    except asyncio.TimeoutError:
+        raise HTTPException(504, "SNMP timeout (30s)")
+    raw = stdout.decode(errors="replace")
+    err = stderr.decode(errors="replace")
+    if not raw.strip() and err:
+        raise HTTPException(502, err.split("\n")[0])
+    entries = []
+    for line in raw.splitlines():
+        # Format: OID = Type: Value
+        m = re.match(r"^(.+?)\s*=\s*([^:]+):\s*(.*)$", line)
+        if m:
+            entries.append({"oid": m.group(1).strip(), "type": m.group(2).strip(), "value": m.group(3).strip()})
+    return {"entries": entries, "raw": raw[:8000]}
+
+
+# ─── HTTP Headers ─────────────────────────────────────────────────────────────
+
+@router.get("/http-headers/{target:path}")
+async def http_headers(target: str):
+    import urllib.parse
+    target = urllib.parse.unquote(target).strip()
+    if not target.startswith(("http://", "https://")):
+        target = "https://" + target
+    try:
+        async with httpx.AsyncClient(follow_redirects=True, timeout=10, verify=False) as cli:
+            resp = await cli.get(target)
+    except httpx.ConnectError:
+        raise HTTPException(502, "Connessione rifiutata o host non raggiungibile")
+    except httpx.TimeoutException:
+        raise HTTPException(504, "Timeout")
+    except Exception as e:
+        raise HTTPException(500, str(e))
+
+    headers = dict(resp.headers)
+    security_issues = []
+    checks = [
+        ("strict-transport-security", "HSTS mancante (Strict-Transport-Security)"),
+        ("x-frame-options",           "X-Frame-Options mancante (clickjacking)"),
+        ("x-content-type-options",    "X-Content-Type-Options mancante"),
+        ("content-security-policy",   "Content-Security-Policy mancante"),
+        ("x-xss-protection",          "X-XSS-Protection mancante"),
+    ]
+    for header_name, msg in checks:
+        if header_name not in headers:
+            security_issues.append(msg)
+    return {
+        "status_code":    resp.status_code,
+        "url":            str(resp.url),
+        "headers":        headers,
+        "security_issues": security_issues,
+    }
+
+
+# ─── Port Test ────────────────────────────────────────────────────────────────
+
+class PortTestRequest(BaseModel):
+    host:    str
+    port:    int
+    proto:   Optional[str] = "tcp"
+    timeout: Optional[int] = 3
+
+
+@router.post("/port-test")
+async def port_test(req: PortTestRequest):
+    try:
+        host = sanitize_host(req.host)
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    if not (1 <= req.port <= 65535):
+        raise HTTPException(400, "Porta non valida")
+    timeout = max(1, min(req.timeout or 3, 10))
+    import time
+    start = time.monotonic()
+    reachable = False
+    latency_ms = None
+    error = None
+    try:
+        reader, writer = await asyncio.wait_for(
+            asyncio.open_connection(host, req.port),
+            timeout=timeout
+        )
+        latency_ms = round((time.monotonic() - start) * 1000, 2)
+        reachable = True
+        writer.close()
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+    except asyncio.TimeoutError:
+        error = f"Timeout dopo {timeout}s"
+    except ConnectionRefusedError:
+        error = "Connessione rifiutata"
+    except OSError as e:
+        error = str(e)
+    return {
+        "host":       host,
+        "port":       req.port,
+        "proto":      req.proto,
+        "reachable":  reachable,
+        "latency_ms": latency_ms,
+        "error":      error,
+    }
