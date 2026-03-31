@@ -1,4 +1,4 @@
-from fastapi import APIRouter, BackgroundTasks, HTTPException
+from fastapi import APIRouter, BackgroundTasks, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional
 import asyncio
@@ -9,6 +9,7 @@ import re
 import ipaddress
 from datetime import datetime
 from db import get_db
+from auth import require_role
 
 router = APIRouter()
 
@@ -178,7 +179,7 @@ async def save_host(db, host_data: dict, subnet_id: int):
 # ---------------------------------------------------------------------------
 
 @router.post("/discover")
-async def discover(req: DiscoverRequest, bg: BackgroundTasks):
+async def discover(req: DiscoverRequest, bg: BackgroundTasks, user=Depends(require_role("operator"))):
     """Host discovery su subnet (nmap -sn)"""
     bg.add_task(_discover_task, req.cidr, req.subnet_id)
     return {"status": "started", "cidr": req.cidr}
@@ -193,7 +194,7 @@ async def _discover_task(cidr: str, subnet_id: int):
     print(f"[discover] {len(hosts)} host trovati su {cidr}")
 
 @router.post("/portscan")
-async def port_scan(req: PortScanRequest, bg: BackgroundTasks):
+async def port_scan(req: PortScanRequest, bg: BackgroundTasks, user=Depends(require_role("operator"))):
     """Port scan su host specifico"""
     bg.add_task(_portscan_task, req.host_id, req.ip, req.scan_type)
     return {"status": "started", "ip": req.ip, "type": req.scan_type}
@@ -230,7 +231,7 @@ async def _portscan_task(host_id: int, ip: str, scan_type: str):
     print(f"[portscan] {ip} completato ({scan_type})")
 
 @router.get("/status/{ip}")
-async def ping_host(ip: str):
+async def ping_host(ip: str, user=Depends(require_role("viewer"))):
     """Ping rapido per verificare se host è up"""
     result = subprocess.run(
         ["ping", "-c", "1", "-W", "1", ip],
@@ -245,7 +246,7 @@ async def ping_host(ip: str):
 # ---------------------------------------------------------------------------
 
 @router.post("/masscan")
-async def masscan_sweep(req: MasscanRequest):
+async def masscan_sweep(req: MasscanRequest, user=Depends(require_role("redteam"))):
     """
     Ultra-fast port sweep using masscan.
     Body: { cidr, ports, rate, subnet_id }

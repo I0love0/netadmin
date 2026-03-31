@@ -63,4 +63,15 @@ export const osintSnmpWalk    = (data)    => api.post('/osint/snmp-walk',    dat
 export const osintHttpHeaders = (target)  => api.get(`/osint/http-headers/${encodeURIComponent(target)}`).then(r => r.data);
 export const osintPortTest    = (data)    => api.post('/osint/port-test',    data).then(r => r.data);
 
+
+// Users & RBAC (v3.0)
+export const getMe          = ()         => api.get('/users/me').then(r => r.data);
+export const listUsers      = ()         => api.get('/users/').then(r => r.data);
+export const createUser     = (data)     => api.post('/users/', data).then(r => r.data);
+export const updateUser     = (id, data) => api.put(`/users/${id}`, data).then(r => r.data);
+export const deleteUser     = (id)       => api.delete(`/users/${id}`).then(r => r.data);
+
+// Audit Log (v3.0)
+export const getAuditLog    = (params)   => api.get('/audit/', { params }).then(r => r.data);
+
 export default api;

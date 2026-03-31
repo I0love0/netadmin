@@ -1,4 +1,4 @@
-from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException
+from fastapi import APIRouter, WebSocket, WebSocketDisconnect, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional
 import asyncio
@@ -7,6 +7,7 @@ import os
 import base64
 from cryptography.fernet import Fernet
 from db import get_db
+from auth import require_role
 
 router = APIRouter()
 
@@ -51,7 +52,7 @@ def rowfactory(cursor, row):
     return dict(zip([col[0] for col in cursor.description], row))
 
 @router.post("/creds/{host_id}")
-async def add_credential(host_id: int, data: CredCreate):
+async def add_credential(host_id: int, data: CredCreate, user=Depends(require_role("operator"))):
     secret_enc = None
     key_path = None
 
@@ -74,7 +75,7 @@ async def add_credential(host_id: int, data: CredCreate):
     return {"ok": True}
 
 @router.get("/creds/{host_id}")
-async def list_credentials(host_id: int):
+async def list_credentials(host_id: int, user=Depends(require_role("operator"))):
     async with get_db() as db:
         db.row_factory = rowfactory
         async with db.execute(
@@ -84,7 +85,7 @@ async def list_credentials(host_id: int):
             return await cur.fetchall()
 
 @router.delete("/creds/{cred_id}")
-async def delete_credential(cred_id: int):
+async def delete_credential(cred_id: int, user=Depends(require_role("operator"))):
     async with get_db() as db:
         async with db.execute(
             "SELECT key_path FROM ssh_credentials WHERE id=?", (cred_id,)
