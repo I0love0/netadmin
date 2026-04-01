@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional
 import asyncio
@@ -8,6 +8,8 @@ import os
 import httpx
 from datetime import datetime, timezone
 from db import get_db
+from auth import require_role
+from auth import require_role
 
 router = APIRouter()
 
@@ -49,7 +51,7 @@ def rowfactory(cursor, row):
 # ---------------------------------------------------------------------------
 
 @router.get("/overview")
-async def overview():
+async def overview(user=Depends(require_role("viewer"))):
     """
     Aggregate statistics for the dashboard:
     - host counts (up/down), subnet count, port count, vuln count
@@ -144,7 +146,7 @@ async def overview():
 # ---------------------------------------------------------------------------
 
 @router.get("/heatmap")
-async def heatmap():
+async def heatmap(user=Depends(require_role("viewer"))):
     """
     Returns a matrix of hosts × ports showing open/closed state.
     Limited to the top 30 most common open ports across the network.
@@ -189,7 +191,7 @@ async def heatmap():
 # ---------------------------------------------------------------------------
 
 @router.get("/cve/{cve_id}")
-async def lookup_cve(cve_id: str):
+async def lookup_cve(cve_id: str, user=Depends(require_role("viewer"))):
     """
     Proxy lookup to OSV.dev for CVE enrichment.
     Returns CVSS score, description, affected packages, references.
@@ -250,7 +252,7 @@ async def lookup_cve(cve_id: str):
 # ---------------------------------------------------------------------------
 
 @router.get("/certs")
-async def list_cert_expiry():
+async def list_cert_expiry(user=Depends(require_role("admin"))):
     """
     Scans /app/certs/clients/*.crt and returns each certificate's
     CN and notAfter date, with days-until-expiry computed.

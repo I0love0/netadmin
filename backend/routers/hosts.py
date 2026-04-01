@@ -1,7 +1,8 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional
 from db import get_db
+from auth import require_role
 
 router = APIRouter()
 
@@ -26,7 +27,7 @@ def calc_risk(ports: list, vulns: list) -> tuple:
 
 
 @router.get("/")
-async def list_hosts():
+async def list_hosts(user=Depends(require_role("viewer"))):
     async with get_db() as db:
         db.row_factory = rowfactory
         async with db.execute("""
@@ -55,7 +56,7 @@ async def list_hosts():
         return hosts
 
 @router.get("/{host_id}")
-async def get_host(host_id: int):
+async def get_host(host_id: int, user=Depends(require_role("viewer"))):
     async with get_db() as db:
         db.row_factory = rowfactory
         async with db.execute("SELECT * FROM hosts WHERE id=?", (host_id,)) as cur:
@@ -83,9 +84,9 @@ async def get_host(host_id: int):
         return host
 
 @router.put("/{host_id}")
-async def update_host(host_id: int, data: HostUpdate):
+async def update_host(host_id: int, data: HostUpdate, user=Depends(require_role("operator"))):
     async with get_db() as db:
-        fields = data.model_dump(exclude_unset=True)  # allow null values (e.g. subnet_id=null)
+        fields = data.model_dump(exclude_unset=True)
         if not fields:
             raise HTTPException(400, "Nessun campo da aggiornare")
         sets = ", ".join(f"{k}=?" for k in fields)
@@ -97,14 +98,14 @@ async def update_host(host_id: int, data: HostUpdate):
         return {"ok": True}
 
 @router.delete("/{host_id}")
-async def delete_host(host_id: int):
+async def delete_host(host_id: int, user=Depends(require_role("operator"))):
     async with get_db() as db:
         await db.execute("DELETE FROM hosts WHERE id=?", (host_id,))
         await db.commit()
         return {"ok": True}
 
 @router.get("/{host_id}/history")
-async def scan_history(host_id: int):
+async def scan_history(host_id: int, user=Depends(require_role("viewer"))):
     async with get_db() as db:
         db.row_factory = rowfactory
         async with db.execute(
@@ -114,18 +115,9 @@ async def scan_history(host_id: int):
             return await cur.fetchall()
 
 
-# ---------------------------------------------------------------------------
-# NEW: POST /api/hosts/{host_id}/wol
-# Send Wake-on-LAN magic packet to a host using its stored MAC address.
-# ---------------------------------------------------------------------------
-
 @router.post("/{host_id}/wol")
-async def wake_on_lan(host_id: int):
-    """
-    Send a Wake-on-LAN magic packet to the host.
-    The host must have a MAC address stored in the database.
-    Requires NET_RAW capability (already present in backend container).
-    """
+async def wake_on_lan(host_id: int, user=Depends(require_role("redteam"))):
+    """Send a Wake-on-LAN magic packet to the host."""
     async with get_db() as db:
         db.row_factory = rowfactory
         async with db.execute("SELECT ip, mac FROM hosts WHERE id=?", (host_id,)) as cur:
@@ -141,19 +133,13 @@ async def wake_on_lan(host_id: int):
         raise HTTPException(400, f"Indirizzo MAC non valido: {host['mac']}")
 
     try:
+        import socket
         mac_bytes = bytes.fromhex(mac)
         magic = b"\xff" * 6 + mac_bytes * 16
-
-        # Use scapy for reliable broadcast packet
-        import subprocess
-        import socket
-
-        # Fallback: raw UDP broadcast (no scapy dependency at import time)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
             sock.connect(("255.255.255.255", 9))
             sock.send(magic)
-
         return {
             "ok": True,
             "message": f"Pacchetto WoL inviato a {host['ip']} (MAC: {host['mac']})",

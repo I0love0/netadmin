@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from typing import Optional
@@ -6,6 +6,8 @@ import subprocess
 import os
 import glob
 from db import get_db
+from auth import require_role
+from auth import require_role
 
 router = APIRouter()
 
@@ -24,14 +26,14 @@ def rowfactory(cursor, row):
     return dict(zip([col[0] for col in cursor.description], row))
 
 @router.get("/users")
-async def list_users():
+async def list_users(user=Depends(require_role("admin"))):
     async with get_db() as db:
         db.row_factory = rowfactory
         async with db.execute("SELECT * FROM users ORDER BY created DESC") as cur:
             return await cur.fetchall()
 
 @router.post("/generate")
-async def generate_cert(data: CertCreate):
+async def generate_cert(data: CertCreate, user=Depends(require_role("admin"))):
     """Genera certificato client .p12 e registra l'utente nel DB"""
     script = os.path.join(SCRIPTS_DIR, "gen-client-cert.sh")
     if not os.path.exists(script):
@@ -66,7 +68,7 @@ async def generate_cert(data: CertCreate):
     )
 
 @router.post("/revoke/{username}")
-async def revoke_cert(username: str):
+async def revoke_cert(username: str, user=Depends(require_role("admin"))):
     """Revoca certificato e disattiva utente"""
     script = os.path.join(SCRIPTS_DIR, "revoke-client-cert.sh")
     result = subprocess.run(
@@ -83,7 +85,7 @@ async def revoke_cert(username: str):
     return {"ok": True, "message": f"Certificato {username} revocato"}
 
 @router.get("/download/{username}")
-async def download_cert(username: str):
+async def download_cert(username: str, user=Depends(require_role("admin"))):
     """Scarica .p12 esistente"""
     p12_path = os.path.join(CERTS_DIR, "clients", f"{username}.p12")
     if not os.path.exists(p12_path):
@@ -95,7 +97,7 @@ async def download_cert(username: str):
     )
 
 @router.get("/ca")
-async def download_ca():
+async def download_ca(user=Depends(require_role("viewer"))):
     """Scarica CA pubblica da installare nel browser/OS"""
     ca_path = os.path.join(CERTS_DIR, "ca.crt")
     if not os.path.exists(ca_path):

@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Depends
 from pydantic import BaseModel
 from typing import Optional
 import asyncio
@@ -7,6 +7,7 @@ import json
 import re
 import ipaddress
 import httpx
+from auth import require_role
 
 router = APIRouter()
 
@@ -61,7 +62,7 @@ class TargetRequest(BaseModel):
 # ---------------------------------------------------------------------------
 
 @router.get("/whois/{target}")
-async def whois_lookup(target: str):
+async def whois_lookup(target: str, user=Depends(require_role("operator"))):
     """
     WHOIS / RDAP lookup for a domain or IP address.
     Returns registrant info, nameservers, dates, netblock.
@@ -106,7 +107,7 @@ async def whois_lookup(target: str):
 # ---------------------------------------------------------------------------
 
 @router.post("/crtsh")
-async def crtsh_search(req: DomainRequest):
+async def crtsh_search(req: DomainRequest, user=Depends(require_role("operator"))):
     """
     Search crt.sh for TLS certificates matching a domain.
     Passive subdomain enumeration via certificate transparency logs.
@@ -162,7 +163,7 @@ async def crtsh_search(req: DomainRequest):
 # ---------------------------------------------------------------------------
 
 @router.post("/dnsrecon")
-async def dns_recon(req: DomainRequest):
+async def dns_recon(req: DomainRequest, user=Depends(require_role("operator"))):
     """
     DNS enumeration using dnsrecon + dig.
     Returns A, AAAA, MX, TXT, NS, SOA records.
@@ -207,7 +208,7 @@ async def dns_recon(req: DomainRequest):
 # ---------------------------------------------------------------------------
 
 @router.post("/whatweb")
-async def whatweb_scan(req: TargetRequest):
+async def whatweb_scan(req: TargetRequest, user=Depends(require_role("operator"))):
     """
     Web fingerprinting using whatweb.
     Identifies CMS, framework, server, CDN, JS libraries.
@@ -247,7 +248,7 @@ async def whatweb_scan(req: TargetRequest):
 # ---------------------------------------------------------------------------
 
 @router.post("/wafw00f")
-async def waf_detect(req: TargetRequest):
+async def waf_detect(req: TargetRequest, user=Depends(require_role("operator"))):
     """
     Detect Web Application Firewall using wafw00f.
     """
@@ -282,7 +283,7 @@ async def waf_detect(req: TargetRequest):
 # ---------------------------------------------------------------------------
 
 @router.post("/nikto")
-async def nikto_scan(req: TargetRequest):
+async def nikto_scan(req: TargetRequest, user=Depends(require_role("redteam"))):
     """
     Web server vulnerability scan using nikto.
     Finds misconfigs, outdated software, missing headers.
@@ -316,7 +317,7 @@ async def nikto_scan(req: TargetRequest):
 # ---------------------------------------------------------------------------
 
 @router.post("/testssl")
-async def testssl_audit(req: TargetRequest):
+async def testssl_audit(req: TargetRequest, user=Depends(require_role("operator"))):
     """
     TLS/SSL audit using testssl.sh.
     Checks cipher suites, protocol versions, known vulnerabilities.
@@ -363,7 +364,7 @@ async def testssl_audit(req: TargetRequest):
 # ---------------------------------------------------------------------------
 
 @router.post("/arp-scan")
-async def arp_scan(req: DomainRequest):
+async def arp_scan(req: DomainRequest, user=Depends(require_role("operator"))):
     """
     Discover LAN hosts using arp-scan.
     More reliable than ping — works even when ICMP is blocked.
@@ -412,7 +413,7 @@ class FeroxbusterRequest(BaseModel):
     threads: int = 20
 
 @router.post("/feroxbuster")
-async def run_feroxbuster(req: FeroxbusterRequest):
+async def run_feroxbuster(req: FeroxbusterRequest, user=Depends(require_role("redteam"))):
     import os
     target = req.target.strip()
     if not re.match(r'^[a-zA-Z0-9\.\-\_\:\/]+$', target):
@@ -482,7 +483,7 @@ class HydraRequest(BaseModel):
     port: Optional[int] = None
 
 @router.post("/hydra")
-async def run_hydra(req: HydraRequest):
+async def run_hydra(req: HydraRequest, user=Depends(require_role("redteam"))):
     import tempfile, os
 
     target = req.target.strip()
@@ -547,7 +548,7 @@ def sanitize_host(host: str) -> str:
 
 
 @router.get("/mtr/{target}")
-async def mtr_trace(target: str):
+async def mtr_trace(target: str, user=Depends(require_role("operator"))):
     try:
         host = sanitize_host(target)
     except ValueError as e:
@@ -609,7 +610,7 @@ class SnmpWalkRequest(BaseModel):
 
 
 @router.post("/snmp-walk")
-async def snmp_walk(req: SnmpWalkRequest):
+async def snmp_walk(req: SnmpWalkRequest, user=Depends(require_role("operator"))):
     try:
         host = sanitize_host(req.target)
     except ValueError as e:
@@ -640,7 +641,7 @@ async def snmp_walk(req: SnmpWalkRequest):
 # ─── HTTP Headers ─────────────────────────────────────────────────────────────
 
 @router.get("/http-headers/{target:path}")
-async def http_headers(target: str):
+async def http_headers(target: str, user=Depends(require_role("operator"))):
     import urllib.parse
     target = urllib.parse.unquote(target).strip()
     if not target.startswith(("http://", "https://")):
@@ -685,7 +686,7 @@ class PortTestRequest(BaseModel):
 
 
 @router.post("/port-test")
-async def port_test(req: PortTestRequest):
+async def port_test(req: PortTestRequest, user=Depends(require_role("operator"))):
     try:
         host = sanitize_host(req.host)
     except ValueError as e:

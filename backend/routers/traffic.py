@@ -1,4 +1,4 @@
-from fastapi import APIRouter, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect, Query
+from fastapi import APIRouter, HTTPException, UploadFile, File, WebSocket, WebSocketDisconnect, Query, Depends
 from pydantic import BaseModel
 from typing import Optional
 import asyncio
@@ -8,6 +8,7 @@ import os
 import re
 import tempfile
 import aiofiles
+from auth import require_role
 
 router = APIRouter()
 
@@ -101,11 +102,11 @@ def summarize_packets(packets: list) -> dict:
 # ---------------------------------------------------------------------------
 
 @router.get("/interfaces")
-async def list_interfaces():
+async def list_interfaces(user=Depends(require_role("viewer"))):
     return {"interfaces": get_interfaces()}
 
 @router.post("/capture")
-async def live_capture(req: CaptureRequest):
+async def live_capture(req: CaptureRequest, user=Depends(require_role("operator"))):
     """Cattura traffico live per N secondi"""
     if req.duration > 120:
         raise HTTPException(400, "Durata massima 120 secondi")
@@ -129,7 +130,7 @@ async def live_capture(req: CaptureRequest):
     }
 
 @router.post("/analyze-pcap")
-async def analyze_pcap(file: UploadFile = File(...)):
+async def analyze_pcap(file: UploadFile = File(...), user=Depends(require_role("operator"))):
     """Analizza un file .pcap caricato"""
     if not file.filename.endswith((".pcap", ".pcapng", ".cap")):
         raise HTTPException(400, "Solo file .pcap / .pcapng")
@@ -151,7 +152,7 @@ async def analyze_pcap(file: UploadFile = File(...)):
         os.unlink(tmp_path)
 
 @router.get("/services/{ip}")
-async def scan_services(ip: str):
+async def scan_services(ip: str, user=Depends(require_role("viewer"))):
     """Analisi rapida servizi attivi su un IP tramite nmap"""
     result = subprocess.run(
         ["nmap", "-T4", "-sV", "--version-intensity", "5", "-p-", "--open", "-oX", "-", ip],

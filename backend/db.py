@@ -70,11 +70,13 @@ async def init_db():
         CREATE TABLE IF NOT EXISTS users (
             id          INTEGER PRIMARY KEY AUTOINCREMENT,
             username    TEXT NOT NULL UNIQUE,
-            role        TEXT DEFAULT 'user',
+            role        TEXT DEFAULT 'viewer',
             cert_cn     TEXT,
             active      INTEGER DEFAULT 1,
             created     TEXT DEFAULT (datetime('now'))
         );
+
+        CREATE UNIQUE INDEX IF NOT EXISTS idx_users_cert_cn ON users(cert_cn);
 
         CREATE TABLE IF NOT EXISTS scan_history (
             id        INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,6 +85,19 @@ async def init_db():
             result    TEXT,
             started   TEXT DEFAULT (datetime('now')),
             finished  TEXT
+        );
+
+        CREATE TABLE IF NOT EXISTS audit_events (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            timestamp    TEXT DEFAULT (datetime('now')),
+            cert_cn      TEXT,
+            role         TEXT,
+            method       TEXT,
+            path         TEXT,
+            body_summary TEXT,
+            ip_src       TEXT,
+            status_code  INTEGER,
+            duration_ms  REAL
         );
         """)
         await db.commit()
